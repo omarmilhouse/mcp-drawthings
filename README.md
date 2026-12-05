@@ -1,72 +1,60 @@
-# mcp-drawthings
+# mcp-drawthings (fork)
 
-An MCP (Model Context Protocol) server for [Draw Things](https://drawthings.ai/) - enabling LLMs to generate images locally on Mac using Stable Diffusion and other AI models.
+An MCP (Model Context Protocol) server for [Draw Things](https://drawthings.ai/), to generate and edit images locally on a Mac from an MCP client such as Claude Desktop.
 
-## Features
+This is a fork of [james-see/mcp-drawthings](https://github.com/james-see/mcp-drawthings) (MIT). It is not published on npm: build it from this repository.
 
-- **Text-to-Image Generation** - Generate images from text prompts using the currently loaded model in Draw Things
-- **Image-to-Image Transformation** - Transform existing images using text prompts
-- **Configuration Access** - Query the current Draw Things settings and loaded model
-- **Local Processing** - All image generation runs locally on your Mac using Apple Silicon (M1/M2/M3/M4)
+## Differences from the original
+
+| Area | Original | This fork |
+|------|----------|-----------|
+| Image size in `transform_image` | Not sent: the size set in the app is used, and Draw Things rejects a source image of a different size (HTTP 422) | `width` and `height` are read from the source image (PNG, JPEG, WebP) or can be given; they must be multiples of 64, otherwise a clear error suggests the nearest valid values |
+| Unspecified parameters | The server forced its own defaults (`steps` 20, `cfg_scale` 7.5, `denoising_strength` 0.75, random seed, 512x512 for `generate_image`) | Only parameters you pass are sent: everything else keeps the value currently set in the Draw Things app |
+| Checking the loaded model / LoRAs | Not possible | Optional `expect_model` and `expect_loras`: if the loaded model or LoRAs differ, nothing is generated and the error says what is loaded |
+| Existing files | `output_path` was silently overwritten | An existing file is never replaced unless `overwrite: true`: a numeric suffix is added (`name_2.png`) and reported. The source image is never overwritten, even with `overwrite` |
+| Result report | Echoed the defaults | Lists the parameters actually sent and the settings Draw Things really applied (read from the PNG metadata) |
+| Repository | `node_modules` and `dist` committed | Not committed: install and build locally |
+| `guidance_scale`, `strength` | n/a | Accepted as aliases of `cfg_scale`, `denoising_strength` |
+
+Note on parameter names: the Draw Things API accepts `cfg_scale` and `denoising_strength` (they end up as "Guidance Scale" and "Strength" in the image metadata), so the tool keeps these names.
+
+Note on defaults: a parameter you do not pass is left for Draw Things to fill in, and in practice Draw Things seems to keep the values of earlier API requests in its own settings (in testing, steps, guidance, strength and seed from a previous call showed up in the app and were reused by a later call that did not specify them). To get reproducible results, pass `steps`, `cfg_scale`, `denoising_strength` and `seed` explicitly, and use `applied_settings` in the result to see what was really used.
+
+`get_config` returns the app's settings but, apart from the prompt, it does not reflect the parameters of the last request. To check what a generation really used, read `applied_settings` in the tool result (or the PNG metadata).
 
 ## Prerequisites
 
-- macOS with Apple Silicon (M1/M2/M3/M4)
-- [Draw Things](https://drawthings.ai/) app installed
+- macOS with Apple Silicon
+- [Draw Things](https://drawthings.ai/) with the API Server enabled (port 7860 by default)
 - Node.js 18 or later
 
-## Setup
-
-### 1. Enable Draw Things API Server
-
-1. Open Draw Things
-2. Click the gear icon (⚙️) to open Settings
-3. Enable **API Server** / **HTTP Server**
-4. The server runs on port 7860 by default
-
-Verify the server is running:
+## Install and build
 
 ```bash
-curl http://localhost:7860
+git clone https://github.com/omarmilhouse/mcp-drawthings
+cd mcp-drawthings
+npm install
+npm run build
 ```
 
-### 2. Configure Your MCP Client
+## Configure your MCP client
 
-#### Claude Desktop
-
-Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
+Claude Desktop (`~/Library/Application Support/Claude/claude_desktop_config.json`). Use absolute paths: the app does not load your shell profile, so a Node installed through nvm must be given with its full path (`which node`).
 
 ```json
 {
   "mcpServers": {
     "drawthings": {
-      "command": "npx",
-      "args": ["-y", "mcp-drawthings"]
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/mcp-drawthings/dist/index.js"]
     }
   }
 }
 ```
 
-#### Cursor
+Restart the app completely after changing the configuration.
 
-Add to `.cursor/mcp.json` in your project or global config:
-
-```json
-{
-  "mcpServers": {
-    "drawthings": {
-      "command": "npx",
-      "args": ["-y", "mcp-drawthings"]
-    }
-  }
-}
-```
-
-### 3. Restart Your MCP Client
-
-Restart Claude Desktop or Cursor to load the new MCP server.
-
-## Available Tools
+## Available tools
 
 ### `check_status`
 
@@ -74,115 +62,62 @@ Check if the Draw Things API server is running and accessible.
 
 ### `get_config`
 
-Get the current Draw Things configuration including the loaded model and settings.
+Get the current Draw Things configuration, including the loaded model and LoRAs.
 
 ### `generate_image`
 
-Generate an image from a text prompt.
-
-**Parameters:**
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `prompt` | string | Yes | Text description of the image to generate |
-| `negative_prompt` | string | No | Elements to exclude from the generated image |
-| `width` | number | No | Image width in pixels (default: 512) |
-| `height` | number | No | Image height in pixels (default: 512) |
-| `steps` | number | No | Number of inference steps (default: 20) |
-| `cfg_scale` | number | No | Guidance scale (default: 7.5) |
-| `seed` | number | No | Random seed for reproducibility (-1 for random) |
-| `output_path` | string | No | Custom file path to save the image |
-
-**Example:**
-```
-Generate an image of a futuristic city at sunset with flying cars
-```
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `prompt` | string, required | Text description of the image |
+| `width`, `height` | number | Multiples of 64. Default: the size set in the app |
+| `model` | string | Model file name. Default: the loaded model |
+| `negative_prompt`, `steps`, `cfg_scale` (alias `guidance_scale`), `seed`, `sampler` | | Default: the value set in the app |
+| `output_path` | string | Where to save the image |
+| `overwrite` | boolean | Replace an existing `output_path` (default: false) |
+| `expect_model`, `expect_loras` | | Check the loaded model / LoRAs before generating |
 
 ### `transform_image`
 
-Transform an existing image using a text prompt (img2img).
+Same parameters as `generate_image` (without `model`), plus:
 
-**Parameters:**
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `prompt` | string | Yes | Text description of the desired transformation |
-| `image_path` | string | No* | Path to the source image file |
-| `image_base64` | string | No* | Base64-encoded source image |
-| `negative_prompt` | string | No | Elements to exclude |
-| `denoising_strength` | number | No | Transformation strength 0.0-1.0 (default: 0.75) |
-| `steps` | number | No | Number of inference steps (default: 20) |
-| `cfg_scale` | number | No | Guidance scale (default: 7.5) |
-| `seed` | number | No | Random seed (-1 for random) |
-| `output_path` | string | No | Custom file path to save the result |
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `image_path` / `image_base64` | string | Source image (one of the two is required) |
+| `denoising_strength` (alias `strength`) | number 0-1 | Default: the value set in the app |
+| `width`, `height` | number | Default: the size of the source image |
 
-*Either `image_path` or `image_base64` must be provided.
+If you pass a size different from the source image, Draw Things may reject the request: the source image must match the size sent.
 
-## Configuration
+`expect_model` matches the model file name (or part of it, case-insensitive). `expect_loras` is a list of `{ "file": "...", "weight": 1 }` (`weight` is optional); the loaded LoRAs must be exactly these, and an empty list means no LoRA.
 
-### Environment Variables
+## Environment variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DRAWTHINGS_HOST` | `localhost` | Draw Things API host |
 | `DRAWTHINGS_PORT` | `7860` | Draw Things API port |
-| `DRAWTHINGS_OUTPUT_DIR` | `~/Pictures/drawthings-mcp` | Directory for generated images |
-
-## Architecture
-
-```
-┌─────────────────┐     stdio      ┌──────────────────┐     HTTP      ┌─────────────┐
-│   MCP Client    │◄──────────────►│  mcp-drawthings  │◄────────────►│ Draw Things │
-│ (Claude/Cursor) │   JSON-RPC     │                  │  localhost    │    App      │
-└─────────────────┘                └──────────────────┘   :7860       └─────────────┘
-                                           │
-                                           ▼
-                                   ┌──────────────┐
-                                   │  File System │
-                                   │   (images)   │
-                                   └──────────────┘
-```
+| `DRAWTHINGS_OUTPUT_DIR` | `~/Pictures/drawthings-mcp` | Folder for images saved without `output_path` |
 
 ## Development
 
 ```bash
-# Clone the repository
-git clone https://github.com/james-see/mcp-drawthings
-cd mcp-drawthings
-
-# Install dependencies
 npm install
-
-# Build
-npm run build
-
-# Run in development mode
-npm run dev
+npm run build   # compile to dist/
+npm run dev     # watch mode
 ```
 
 ## Troubleshooting
 
-### "Cannot connect to Draw Things API"
-
-1. Make sure Draw Things is running
-2. Check that the API Server is enabled in Draw Things settings
-3. Verify the server is accessible: `curl http://localhost:7860`
-4. Check if a different port is configured in Draw Things
-
-### Images not generating
-
-1. Make sure a model is loaded in Draw Things
-2. Check Draw Things for any error messages
-3. Try generating an image directly in Draw Things first
-
-### Permission errors saving images
-
-Check that the output directory is writable. You can set a custom directory using the `DRAWTHINGS_OUTPUT_DIR` environment variable.
+- **Cannot connect to Draw Things API**: make sure Draw Things is running with the API Server enabled and that the port matches.
+- **422 "init_images height doesn't match"**: the source image size and the size sent to Draw Things differ; use the default (size taken from the image) or resize the image.
+- **Permission errors saving images**: check that the output folder is writable (`DRAWTHINGS_OUTPUT_DIR`).
 
 ## License
 
-MIT
+MIT, as the original. See `LICENSE`.
 
-## Related Projects
+## Related projects
 
-- [Draw Things](https://drawthings.ai/) - The AI image generation app for Mac/iOS
-- [Model Context Protocol](https://modelcontextprotocol.io/) - The protocol specification
-- [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk) - TypeScript SDK for MCP
+- [james-see/mcp-drawthings](https://github.com/james-see/mcp-drawthings) - the original server this fork is based on
+- [Draw Things](https://drawthings.ai/)
+- [Model Context Protocol](https://modelcontextprotocol.io/)

@@ -30,7 +30,7 @@ const client = new DrawThingsClient();
 // Create the MCP server
 const server = new McpServer({
   name: "mcp-drawthings",
-  version: "1.0.0",
+  version: "1.2.0-fork.1",
 });
 
 // Register tools

@@ -1,134 +1,96 @@
 import { z } from "zod";
 import type { DrawThingsClient } from "../client/drawthings.js";
+import { resolveSize } from "../checks.js";
+import {
+  sharedShape,
+  alias,
+  checkExpected,
+  saveAll,
+  report,
+} from "./common.js";
 
 export const generateImageSchema = z.object({
   prompt: z.string().describe("Text description of the image to generate"),
-  negative_prompt: z
-    .string()
-    .optional()
-    .describe("Elements to exclude from the generated image"),
   width: z
     .number()
     .int()
-    .min(64)
-    .max(2048)
     .optional()
-    .describe("Width of the generated image in pixels (default: 512)"),
+    .describe(
+      "Width in pixels, multiple of 64. If omitted, the width set in Draw Things is used."
+    ),
   height: z
     .number()
     .int()
-    .min(64)
-    .max(2048)
     .optional()
-    .describe("Height of the generated image in pixels (default: 512)"),
-  steps: z
-    .number()
-    .int()
-    .min(1)
-    .max(150)
-    .optional()
-    .describe("Number of inference steps (default: 20)"),
-  cfg_scale: z
-    .number()
-    .min(1)
-    .max(30)
-    .optional()
-    .describe("Classifier-free guidance scale (default: 7.5)"),
-  seed: z
-    .number()
-    .int()
-    .optional()
-    .describe("Random seed for reproducibility (-1 for random)"),
+    .describe(
+      "Height in pixels, multiple of 64. If omitted, the height set in Draw Things is used."
+    ),
   model: z
     .string()
     .optional()
-    .describe("Model filename to use for generation (use list_models to see available models)"),
-  output_path: z
-    .string()
-    .optional()
-    .describe("Custom file path to save the generated image"),
+    .describe("Model filename to use for generation. If omitted, the loaded model is used."),
+  ...sharedShape,
 });
 
 export const generateImageDescription =
-  "Generate an image from a text prompt using the Draw Things app. The image will be saved to disk and the file path returned.";
+  "Generate an image from a text prompt using the Draw Things app. Any parameter that is not given keeps the value set in the app. The image is saved to disk (never over an existing file unless overwrite is true) and the file path returned.";
 
 export async function generateImage(
   client: DrawThingsClient,
   params: z.infer<typeof generateImageSchema>
 ): Promise<{ type: "text"; text: string }[]> {
   try {
-    // Check if server is running first
+    const cfgScale = alias("cfg_scale", "guidance_scale", params.cfg_scale, params.guidance_scale);
+    const { width, height } = resolveSize(
+      { width: params.width, height: params.height }
+    );
+
     const status = await client.checkStatus();
     if (!status.running) {
-      return [
-        {
-          type: "text",
-          text: `Error: ${status.message}`,
-        },
-      ];
+      return [{ type: "text", text: `Error: ${status.message}` }];
     }
 
-    // Generate the image
+    const mismatch = await checkExpected(client, params.expect_model, params.expect_loras);
+    if (mismatch) return [{ type: "text", text: mismatch }];
+
     const response = await client.txt2img({
       prompt: params.prompt,
       negative_prompt: params.negative_prompt,
-      width: params.width,
-      height: params.height,
+      width,
+      height,
       steps: params.steps,
-      cfg_scale: params.cfg_scale,
+      cfg_scale: cfgScale,
       seed: params.seed,
+      sampler: params.sampler,
       model: params.model,
     });
 
     if (!response.images || response.images.length === 0) {
-      return [
-        {
-          type: "text",
-          text: "Error: No images were generated",
-        },
-      ];
+      return [{ type: "text", text: "Error: No images were generated" }];
     }
 
-    // Save the image(s)
-    const savedPaths: string[] = [];
-    for (let i = 0; i < response.images.length; i++) {
-      const outputPath =
-        params.output_path && response.images.length === 1
-          ? params.output_path
-          : undefined;
-      const path = await client.saveImage(response.images[i], outputPath);
-      savedPaths.push(path);
-    }
+    const saved = await saveAll(client, response.images, {
+      outputPath: params.output_path,
+      overwrite: params.overwrite,
+    });
 
-    return [
-      {
-        type: "text",
-        text: JSON.stringify(
-          {
-            success: true,
-            message: `Generated ${savedPaths.length} image(s)`,
-            files: savedPaths,
-            prompt: params.prompt,
-            parameters: {
-              width: params.width || 512,
-              height: params.height || 512,
-              steps: params.steps || 20,
-              cfg_scale: params.cfg_scale || 7.5,
-              seed: params.seed ?? -1,
-            },
-          },
-          null,
-          2
-        ),
+    return report(saved, {
+      prompt: params.prompt,
+      sent_parameters: {
+        width,
+        height,
+        steps: params.steps,
+        cfg_scale: cfgScale,
+        seed: params.seed,
+        sampler: params.sampler,
+        model: params.model,
+        negative_prompt: params.negative_prompt,
       },
-    ];
+      note_parameters:
+        "Parameters not listed in sent_parameters use the values set in Draw Things; applied_settings shows what Draw Things actually used.",
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return [
-      {
-        type: "text",
-        text: `Error generating image: ${message}`,
-      },
-    ];
+    return [{ type: "text", text: `Error generating image: ${message}` }];
   }
 }

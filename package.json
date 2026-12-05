@@ -1,8 +1,7 @@
 {
   "name": "mcp-drawthings",
-  "version": "1.1.2",
-  "mcpName": "io.github.james-see/mcp-drawthings",
-  "description": "MCP server for Draw Things - local AI image generation on Mac",
+  "version": "1.2.0-fork.1",
+  "description": "Fork of mcp-drawthings: MCP server for Draw Things (local AI image generation on Mac), with image-size aware img2img, model/LoRA checks and no accidental overwrites",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -11,8 +10,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "start": "node dist/index.js",
-    "prepublishOnly": "npm run build"
+    "start": "node dist/index.js"
   },
   "keywords": [
     "mcp",
@@ -28,7 +26,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/james-see/mcp-drawthings"
+    "url": "https://github.com/omarmilhouse/mcp-drawthings"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -45,5 +43,6 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "typescript": "^5.7.0"
-  }
+  },
+  "private": true
 }

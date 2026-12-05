@@ -2,17 +2,30 @@
  * Draw Things API Types
  */
 
+export interface DrawThingsLora {
+  file?: string;
+  weight?: number;
+  mode?: string;
+  [key: string]: unknown;
+}
+
 export interface DrawThingsConfig {
   model?: string;
+  loras?: DrawThingsLora[];
   sampler?: string;
   steps?: number;
-  cfg_scale?: number;
+  guidance_scale?: number;
+  strength?: number;
   width?: number;
   height?: number;
   seed?: number;
   [key: string]: unknown;
 }
 
+/**
+ * Every optional field that is left undefined is NOT sent to Draw Things,
+ * so the value currently set in the app is used.
+ */
 export interface Txt2ImgRequest {
   prompt: string;
   negative_prompt?: string;
@@ -22,7 +35,6 @@ export interface Txt2ImgRequest {
   cfg_scale?: number;
   seed?: number;
   sampler?: string;
-  batch_size?: number;
   model?: string;
 }
 
@@ -30,12 +42,13 @@ export interface Img2ImgRequest {
   prompt: string;
   init_images: string[];
   negative_prompt?: string;
+  width?: number;
+  height?: number;
   denoising_strength?: number;
   steps?: number;
   cfg_scale?: number;
   seed?: number;
   sampler?: string;
-  batch_size?: number;
 }
 
 export interface GenerationResponse {
@@ -44,25 +57,13 @@ export interface GenerationResponse {
   info?: string;
 }
 
-export interface GenerateImageParams {
-  prompt: string;
-  negative_prompt?: string;
-  width?: number;
-  height?: number;
-  steps?: number;
-  cfg_scale?: number;
-  seed?: number;
-  output_path?: string;
+export interface ExpectedLora {
+  file: string;
+  weight?: number;
 }
 
-export interface TransformImageParams {
-  prompt: string;
-  image_path?: string;
-  image_base64?: string;
-  negative_prompt?: string;
-  denoising_strength?: number;
-  steps?: number;
-  cfg_scale?: number;
-  seed?: number;
-  output_path?: string;
+export interface SavedImage {
+  path: string;
+  requested_path?: string;
+  settings?: Record<string, string>;
 }
